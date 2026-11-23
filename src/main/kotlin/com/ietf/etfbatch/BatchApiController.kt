@@ -14,6 +14,8 @@ import io.ktor.server.auth.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.koin.core.annotation.Single
 
@@ -90,7 +92,7 @@ fun RoutingClass.configureRouting(
     app.routing {
         // 인증 없이 호출 가능한 헬스체크 엔드포인트
         get("/health") {
-            call.respondText("OK", status = HttpStatusCode.OK)
+            call.respondText("OK\n", status = HttpStatusCode.OK)
         }
 
         authenticate("tokenAuth") {
@@ -102,7 +104,7 @@ fun RoutingClass.configureRouting(
 
                 if (market.isNullOrBlank()) {
                     call.respondText(
-                        text = "market 쿼리 파라미터가 누락되었거나 비어 있습니다.",
+                        text = "market 쿼리 파라미터가 누락되었거나 비어 있습니다.\n",
                         status = HttpStatusCode.BadRequest
                     )
                     return@post
@@ -110,19 +112,22 @@ fun RoutingClass.configureRouting(
 
                 try {
                     if (holidayService.isTodayHoliday(market)) {
-                        call.respondText("오늘은 휴일이므로 etf 요청을 건너뜁니다. (market: $market)")
+                        call.respondText("오늘은 휴일이므로 etf 요청을 건너뜁니다. (market: $market)\n")
                         return@post
                     }
                     if (market == "TSE" && !kisStockPriceService.isTseTradingHours()) {
-                        call.respondText("TSE 정규장 시간(09~16시)이 아니므로 etf 요청을 건너뜁니다. (market: $market)")
+                        call.respondText("TSE 정규장 시간(09~16시)이 아니므로 etf 요청을 건너뜁니다. (market: $market)\n")
                         return@post
                     }
                     kisStockPriceService.getEtfPrice(market)
-                    call.respondText("etf 요청 처리됨")
+                    call.respondText("etf 요청 처리됨\n")
                 } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                    }
                     logger.error("ETF 가격 조회 중 오류 발생 (market: $market)", e)
                     call.respondText(
-                        text = "etf 요청중 오류발생",
+                        text = "etf 요청중 오류발생\n",
                         status = HttpStatusCode.InternalServerError
                     )
                 }
@@ -133,7 +138,7 @@ fun RoutingClass.configureRouting(
 
                 if (market.isNullOrBlank()) {
                     call.respondText(
-                        text = "market 쿼리 파라미터가 누락되었거나 비어 있습니다.",
+                        text = "market 쿼리 파라미터가 누락되었거나 비어 있습니다.\n",
                         status = HttpStatusCode.BadRequest
                     )
                     return@post
@@ -141,19 +146,22 @@ fun RoutingClass.configureRouting(
 
                 try {
                     if (holidayService.isTodayHoliday(market)) {
-                        call.respondText("오늘은 휴일이므로 stock 요청을 건너뜁니다. (market: $market)")
+                        call.respondText("오늘은 휴일이므로 stock 요청을 건너뜁니다. (market: $market)\n")
                         return@post
                     }
                     if (market == "TSE" && !kisStockPriceService.isTseTradingHours()) {
-                        call.respondText("TSE 정규장 시간(09~16시)이 아니므로 stock 요청을 건너뜁니다. (market: $market)")
+                        call.respondText("TSE 정규장 시간(09~16시)이 아니므로 stock 요청을 건너뜁니다. (market: $market)\n")
                         return@post
                     }
                     kisStockPriceService.getStockPrice(market)
-                    call.respondText("stock 요청 처리됨")
+                    call.respondText("stock 요청 처리됨\n")
                 } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                    }
                     logger.error("종목 가격 조회 중 오류 발생 (market: $market)", e)
                     call.respondText(
-                        text = "stock 요청중 오류발생",
+                        text = "stock 요청중 오류발생\n",
                         status = HttpStatusCode.InternalServerError
                     )
                 }
@@ -165,11 +173,14 @@ fun RoutingClass.configureRouting(
             post("/rate") {
                 try {
                     rateService.getRate()
-                    call.respondText("환율조회완료")
+                    call.respondText("환율조회완료\n")
                 } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                    }
                     logger.error("환율 조회 중 오류 발생", e)
                     call.respondText(
-                        text = "환율조회중 오류발생",
+                        text = "환율조회중 오류발생\n",
                         status = HttpStatusCode.InternalServerError
                     )
                 }
@@ -181,11 +192,14 @@ fun RoutingClass.configureRouting(
             post("/histories/cleanup") {
                 try {
                     stockRemoveService.removeOldHistory()
-                    call.respondText("오래된데이터 삭제배치 완료")
+                    call.respondText("오래된데이터 삭제배치 완료\n")
                 } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                    }
                     logger.error("오래된 데이터 삭제 배치 중 오류 발생", e)
                     call.respondText(
-                        text = "오래된데이터 삭제배치중 오류발생",
+                        text = "오래된데이터 삭제배치중 오류발생\n",
                         status = HttpStatusCode.InternalServerError
                     )
                 }
@@ -200,7 +214,7 @@ fun RoutingClass.configureRouting(
                     kisStockInfoService.kisInfo()
                 }
 
-                call.respondText("종목 정보 조회 요청 접수", status = HttpStatusCode.Accepted)
+                call.respondText("종목 정보 조회 요청 접수\n", status = HttpStatusCode.Accepted)
             }
 
             /**
@@ -212,7 +226,7 @@ fun RoutingClass.configureRouting(
                     etfStocksSyncService.etfStockListInfo()
                 }
 
-                call.respondText("ETF 비중정보 동기화 요청 접수", status = HttpStatusCode.Accepted)
+                call.respondText("ETF 비중정보 동기화 요청 접수\n", status = HttpStatusCode.Accepted)
             }
 
             /**
@@ -224,7 +238,7 @@ fun RoutingClass.configureRouting(
                     stockListSyncService.syncStockList()
                 }
 
-                call.respondText("주식목록 동기화 요청 접수", status = HttpStatusCode.Accepted)
+                call.respondText("주식목록 동기화 요청 접수\n", status = HttpStatusCode.Accepted)
             }
 
             /**
@@ -235,11 +249,14 @@ fun RoutingClass.configureRouting(
 
                 try {
                     holidayService.syncHolidays(country)
-                    call.respondText("휴일 동기화 완료 (country: $country)")
+                    call.respondText("휴일 동기화 완료 (country: $country)\n")
                 } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                    }
                     logger.error("휴일 동기화 중 오류 발생 (country: $country)", e)
                     call.respondText(
-                        text = "휴일 동기화 중 오류 발생: ${e.message}",
+                        text = "휴일 동기화 중 오류 발생: ${e.message}\n",
                         status = HttpStatusCode.InternalServerError
                     )
                 }

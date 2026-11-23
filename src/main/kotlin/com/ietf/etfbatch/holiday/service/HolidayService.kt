@@ -1,18 +1,25 @@
 package com.ietf.etfbatch.holiday.service
 
-import com.ietf.etfbatch.holiday.dto.CalendarificResponse
-import com.ietf.etfbatch.holiday.dto.HolidayDto
+import com.ietf.etfbatch.config.VaultConfig
+import com.ietf.etfbatch.holiday.dto.FincalHolidayDto
 import com.ietf.etfbatch.table.Holiday
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.jdbc.batchUpsert
+import org.jetbrains.exposed.v1.core.greaterEq
+import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.lessEq
+import org.jetbrains.exposed.v1.jdbc.batchInsert
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.koin.core.annotation.Single
@@ -26,112 +33,108 @@ class HolidayService(private val httpClient: HttpClient) {
 
     companion object {
         private val logger = LoggerFactory.getLogger(HolidayService::class.java)
-        private const val BASE_URL = "https://calendarific.com/api/v2/holidays"
+        private const val BASE_URL = "https://fincalapi.com/v1/holidays/range"
+        private const val API_KEY_SECRET_NAME = "fincal_api"
+        private const val MONTHS_AHEAD = 6L
+        private const val STATUS_EARLY_CLOSE = "early_close"
         const val DEFAULT_COUNTRY = "JP"
 
-        // DB에 저장할 대상 primary_type 목록 (소문자 기준)
-        val TARGET_PRIMARY_TYPES = setOf("national holiday", "bank holiday")
-
-        /**
-         * 한국/일본 시간(Asia/Tokyo) 기준의 현재 4자리 연도를 반환합니다.
-         */
-        fun getCurrentYear(): Int = LocalDate.now(ZoneId.of("Asia/Tokyo")).year
+        // country → fincalapi calendar 코드
+        private val CALENDAR_BY_COUNTRY = mapOf(
+            "JP" to "JPX",
+            "US" to "NYSE"
+        )
     }
 
     /**
-     * Calendarific API를 호출하여 전체 휴일 목록을 조회합니다.
+     * fincalapi를 호출하여 오늘부터 6개월 이내의 휴장일(전일 휴장/조기 폐장) 목록을 조회합니다.
      *
-     * @param country 국가 코드 (기본값: "JP")
-     * @param year 연도 (기본값: 현재 시간 기준 4자리 연도, e.g. 2026)
-     * @return List<HolidayDto> 휴일 목록
+     * @param country 국가 코드 (JP → JPX, US → NYSE)
      */
     suspend fun getHolidays(
-        country: String = DEFAULT_COUNTRY,
-        year: Int = getCurrentYear()
-    ): List<HolidayDto> {
-        val apiKey = System.getenv("CALENDARIFIC_API_KEY") ?: ""
-        if (apiKey.isBlank()) {
-            logger.error("Calendarific API 키가 설정되지 않았습니다. OS 환경 변수(CALENDARIFIC_API_KEY)를 설정해주세요.")
-            throw IllegalStateException("Calendarific API key is missing. Please set the CALENDARIFIC_API_KEY environment variable.")
-        }
+        country: String = DEFAULT_COUNTRY
+    ): List<FincalHolidayDto> {
+        val calendar = CALENDAR_BY_COUNTRY[country.uppercase()]
+            ?: throw IllegalArgumentException("지원하지 않는 country입니다: $country (JP, US만 가능)")
+
+        val apiKey = VaultConfig.getVaultSecret(API_KEY_SECRET_NAME)
 
         return try {
-            logger.info("Calendarific 휴일 조회 요청 시작 - country: {}, year: {}", country, year)
+            logger.info("fincalapi 휴일 조회 요청 시작 - country: {}, calendar: {}", country, calendar)
             val response = httpClient.get(BASE_URL) {
-                parameter("api_key", apiKey)
-                parameter("country", country)
-                parameter("year", year)
-            }.body<CalendarificResponse>()
+                bearerAuth(apiKey)
+                parameter("calendar", calendar)
+                parameter("months_ahead", MONTHS_AHEAD)
+            }
 
-            val meta = response.meta
-            if (meta == null || meta.code != 200) {
-                val errorMsg =
-                    "Calendarific API 응답 실패 (meta code: ${meta?.code}, errorType: ${meta?.errorType}, errorDetail: ${meta?.errorDetail})"
+            if (!response.status.isSuccess()) {
+                val errorMsg = "fincalapi 응답 실패 (status: ${response.status}, body: ${response.bodyAsText()})"
                 logger.error(errorMsg)
                 throw IllegalStateException(errorMsg)
             }
 
-            val holidays = response.response?.holidays ?: emptyList()
-            logger.info("Calendarific 휴일 조회 완료 - country: {}, year: {}, 총 {}건", country, year, holidays.size)
+            val holidays = response.body<List<FincalHolidayDto>>()
+            logger.info("fincalapi 휴일 조회 완료 - country: {}, calendar: {}, 총 {}건", country, calendar, holidays.size)
             holidays
         } catch (e: Exception) {
-            logger.error("Calendarific 휴일 조회 중 오류 발생 - country: {}, year: {}", country, year, e)
+            logger.error("fincalapi 휴일 조회 중 오류 발생 - country: {}, calendar: {}", country, calendar, e)
             throw e
         }
     }
 
     /**
-     * 현재 연도의 휴일을 조회한 후 primary_type이 "National holiday", "Bank holiday"인 항목만 필터링하여 DB에 저장합니다.
+     * 휴일을 조회하여 DB에 저장합니다.
+     * 조회 기간(오늘 ~ 6개월 뒤)에 이미 있는 해당 country 데이터는 삭제 후 다시 넣습니다.
      */
     suspend fun syncHolidays(
         country: String = DEFAULT_COUNTRY
     ) {
-        val currentYear = getCurrentYear()
-        val allHolidays = getHolidays(country, currentYear)
+        val countryCode = country.uppercase()
+        val holidays = getHolidays(countryCode)
 
-        // primary_type이 "national holiday" 또는 "bank holiday"인 항목만 필터링 (대소문자/공백 무시)
-        val targetHolidays = allHolidays.filter { holiday ->
-            holiday.primaryType?.trim()?.lowercase() in TARGET_PRIMARY_TYPES && !holiday.date?.iso.isNullOrBlank()
-        }
-
-        logger.info(
-            "휴일 필터링 완료 (연도: {}, 대상: National holiday, Bank holiday) - 전체 {}건 중 {}건 대상",
-            currentYear,
-            allHolidays.size,
-            targetHolidays.size
-        )
-
-        if (targetHolidays.isEmpty()) {
-            logger.warn("저장할 휴일 데이터가 없습니다 - country: {}, year: {}", country, currentYear)
+        if (holidays.isEmpty()) {
+            logger.warn("저장할 휴일 데이터가 없어 기존 데이터를 유지합니다 - country: {}", countryCode)
             return
         }
+
+        val today = LocalDate.now(ZoneId.of("Asia/Tokyo"))
+        val fromDate = today.toString()
+        val toDate = today.plusMonths(MONTHS_AHEAD).toString()
 
         withContext(Dispatchers.IO) {
             val now = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Tokyo"))
             transaction {
-                Holiday.batchUpsert(targetHolidays) { holiday ->
-                    val countryCode = (holiday.country?.id?.uppercase() ?: country).uppercase()
+                Holiday.deleteWhere {
+                    (Holiday.country eq countryCode) and
+                            (Holiday.holidayDate greaterEq fromDate) and
+                            (Holiday.holidayDate lessEq toDate)
+                }
+                Holiday.batchInsert(holidays) { holiday ->
                     this[Holiday.country] = countryCode
-                    this[Holiday.holidayDate] = holiday.date?.iso ?: ""
-                    this[Holiday.year] = currentYear
+                    this[Holiday.holidayDate] = holiday.date
+                    this[Holiday.year] = holiday.date.substring(0, 4).toInt()
                     this[Holiday.holidayName] = holiday.name
-                    this[Holiday.holidayType] = holiday.primaryType ?: "Holiday"
-                    this[Holiday.description] = holiday.description
+                    this[Holiday.closeTime] =
+                        if (holiday.status == STATUS_EARLY_CLOSE) holiday.closeTime?.let { LocalTime.parse(it) } else null
                     this[Holiday.regDate] = now
                     this[Holiday.modDate] = now
                 }
             }
         }
 
-        logger.info("휴일 데이터 DB 저장(Upsert) 완료 - 총 {}건", targetHolidays.size)
+        logger.info(
+            "휴일 데이터 DB 저장 완료 - country: {}, 기간: {} ~ {}, 총 {}건",
+            countryCode, fromDate, toDate, holidays.size
+        )
     }
 
     /**
-     * market 파라미터에 해당하는 country 코드로 오늘 날짜가 holiday 테이블에 존재하는지 확인합니다.
+     * market 파라미터에 해당하는 country 코드로 오늘이 전일 휴장일인지 확인합니다.
+     * 조기 폐장일(close_time 있음)은 장이 열리므로 휴일로 보지 않습니다.
      * TSE → JP, 그 외(NYS/NAS/AMS 등) → US
      *
      * @param market 시장 코드 (e.g. "TSE", "NYS", "NAS", "AMS")
-     * @return 오늘이 해당 country의 휴일이면 true, 아니면 false
+     * @return 오늘이 해당 country의 전일 휴장일이면 true, 아니면 false
      */
     fun isTodayHoliday(market: String): Boolean {
         val country = if (market == "TSE") "JP" else "US"
@@ -139,7 +142,11 @@ class HolidayService(private val httpClient: HttpClient) {
 
         val count = transaction {
             Holiday.select(Holiday.holidayDate)
-                .where { (Holiday.country eq country) and (Holiday.holidayDate eq today) }
+                .where {
+                    (Holiday.country eq country) and
+                            (Holiday.holidayDate eq today) and
+                            Holiday.closeTime.isNull()
+                }
                 .count()
         }
 

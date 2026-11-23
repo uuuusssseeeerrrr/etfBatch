@@ -40,7 +40,7 @@ val restClient = module {
                         }
                     }
                     level = LogLevel.ALL
-                    sanitizeHeader { header -> header.lowercase() in listOf("appkey", "appsecret", "authorization", "cookie", "set-cookie") }
+                    sanitizeHeader { header -> header.lowercase() in listOf("appkey", "appsecret", "authorization", "x-api-key", "cookie", "set-cookie") }
                 }
             }
 
