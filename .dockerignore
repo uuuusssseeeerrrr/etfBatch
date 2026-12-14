@@ -1,26 +1,30 @@
 # Version control
-.git
+.git/
 .gitignore
+.gitattributes
 
 # IDE and editor
 .idea/
 .vscode/
 
-# Build artifacts
+# Gradle / Kotlin / Build artifacts
+.gradle/
+.kotlin/
 build/
-dist/
-bin/
-obj/
+out/
 
-# Dependencies
-node_modules/
-venv/
-.venv/
+# Local environment & test
+.env
+.env.*
+test/
 
 # Logs and temporary files
 *.log
 *.tmp
 .DS_Store
 
-HELP.md
+# Compose & Docs
+compose*.yml
+docker-compose*.yml
+README.md
 LICENSE
