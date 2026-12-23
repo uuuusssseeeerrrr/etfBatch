@@ -6,7 +6,7 @@ import com.ietf.etfbatch.table.Rate
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -23,7 +23,7 @@ class RateService(val client: HttpClient) {
 
         transaction {
             Rate.insert {
-                it[Rate.regDate] = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+                it[Rate.regDate] = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
                 it[Rate.usdRate] = usdRate.rate.toBigDecimal()
                 it[Rate.jpyRate] = jpyRate.rate.toBigDecimal().multiply(100.toBigDecimal())
                 it[Rate.sgdRate] = sgdRate.rate.toBigDecimal()

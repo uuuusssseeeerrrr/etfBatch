@@ -5,7 +5,7 @@ import com.ietf.etfbatch.table.EtfStockListRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.DecimalColumnType
@@ -28,7 +28,7 @@ interface SyncData {
      */
     suspend fun upsertData (dataList: List<EtfStockListRecord>) {
         // 데이터베이스 입력
-        val kstTimezone = TimeZone.of("Asia/Seoul")
+        val kstTimezone = TimeZoneContext.System.get("Asia/Seoul")
         val validDataList = fitEtfPercent(dataList)
 
         withContext(Dispatchers.IO) {

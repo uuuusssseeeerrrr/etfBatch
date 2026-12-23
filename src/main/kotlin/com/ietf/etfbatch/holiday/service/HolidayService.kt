@@ -11,7 +11,7 @@ import io.ktor.http.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -97,12 +97,12 @@ class HolidayService(private val httpClient: HttpClient) {
             return
         }
 
-        val today = LocalDate.now(ZoneId.of("Asia/Tokyo"))
+        val today = LocalDate.now(ZoneId.of("Asia/Seoul"))
         val fromDate = today.toString()
         val toDate = today.plusMonths(MONTHS_AHEAD).toString()
 
         withContext(Dispatchers.IO) {
-            val now = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Tokyo"))
+            val now = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
             transaction {
                 Holiday.deleteWhere {
                     (Holiday.country eq countryCode) and
@@ -138,7 +138,7 @@ class HolidayService(private val httpClient: HttpClient) {
      */
     fun isTodayHoliday(market: String): Boolean {
         val country = if (market == "TSE") "JP" else "US"
-        val today = LocalDate.now(ZoneId.of("Asia/Tokyo")).toString() // "yyyy-MM-dd"
+        val today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString() // "yyyy-MM-dd"
 
         val count = transaction {
             Holiday.select(Holiday.holidayDate)

@@ -12,5 +12,6 @@ data class InvescoData(
 @Serializable
 data class InvescoHoldings(
     @SerialName("ticker") val ticker: String? = null,
-    @SerialName("percentageOfTotalNetAssets") val percentageOfTotalNetAssets: Double? = null
+    @SerialName("percentageOfTotalNetAssets") val percentageOfTotalNetAssets: Double? = null,
+    @SerialName("securityTypeName") val securityTypeName: String? = null
 )

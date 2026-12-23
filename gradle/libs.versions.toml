@@ -1,8 +1,8 @@
 [versions]
-exposed = "1.6.1"
+exposed = "1.6.2"
 kotlin = "2.4.21"
-ktor = "3.6.2"
-logback = "1.6.8"
+ktor = "3.6.3"
+logback = "1.6.10"
 koin-bom = "4.2.2"
 koin-plugin = "1.2.4"
 poi = "6.0.1"
@@ -25,7 +25,7 @@ exposed-kotlin-datetime = { module = "org.jetbrains.exposed:exposed-kotlin-datet
 
 hikari = { module = "com.zaxxer:HikariCP", version = "7.1.0" }
 
-kotlin-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.8.0" }
+kotlin-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version = "0.9.1" }
 mariadb-jdbc-client = { module = "org.mariadb.jdbc:mariadb-java-client", version = "4.0.0" }
 
 koin-bom = { module = "io.insert-koin:koin-bom", version.ref = "koin-bom" }
@@ -39,7 +39,7 @@ poi-ooxml = { module = "org.apache.poi:poi-ooxml", version.ref = "poi" }
 
 log4j-to-slf4j = { module = "org.apache.logging.log4j:log4j-to-slf4j", version = "2.26.1" }
 
-oci-sdk-bom = { module = "com.oracle.oci.sdk:oci-java-sdk-bom", version = "3.104.0" }
+oci-sdk-bom = { module = "com.oracle.oci.sdk:oci-java-sdk-bom", version = "3.105.1" }
 oci-sdk-secrets = { module = "com.oracle.oci.sdk:oci-java-sdk-secrets" }
 oci-sdk-jersey3 = { module = "com.oracle.oci.sdk:oci-java-sdk-common-httpclient-jersey3" }
 

@@ -23,7 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.*
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
@@ -85,7 +85,7 @@ class KisStockInfoService(
                         it[EtfList.stdPdno] = apiResult.stdPdno
                         it[EtfList.isinCode] = apiResult.isinCd
                         it[EtfList.modDate] =
-                            Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+                            Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
                     }
                 }
             }
@@ -102,7 +102,7 @@ class KisStockInfoService(
         }
 
         if (newStockList.isNotEmpty()) {
-            val today = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+            val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
             val apiResultList = getInfo(newStockList)
 
             coroutineScope {

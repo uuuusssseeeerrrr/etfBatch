@@ -13,7 +13,7 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import kotlinx.coroutines.delay
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.batchInsert
@@ -42,7 +42,7 @@ class KisStockPriceService(
      * TSE(도쿄) 정규장 시간(한국시간 9~16시) 여부를 반환합니다.
      */
     fun isTseTradingHours(): Boolean {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+        val now = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
         return now.hour in 9..16
     }
 
@@ -50,7 +50,7 @@ class KisStockPriceService(
      * ETF 가격정보 가져오기
      */
     suspend fun getEtfPrice(market: String) {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+        val now = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
 
         val targetEtfList = transaction {
             EtfList.select(EtfList.market, EtfList.stockCode)
@@ -97,7 +97,7 @@ class KisStockPriceService(
      * 종목별 가격정보 가져오기
      */
     suspend fun getStockPrice(market: String) {
-        val now = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+        val now = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
 
         val targetStockList = transaction {
             StockList.select(StockList.market, StockList.stockCode)

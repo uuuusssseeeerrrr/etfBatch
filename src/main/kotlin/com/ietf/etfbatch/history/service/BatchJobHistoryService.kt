@@ -1,7 +1,7 @@
 package com.ietf.etfbatch.history.service
 
 import com.ietf.etfbatch.table.BatchJobHistory
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
@@ -48,5 +48,5 @@ class BatchJobHistoryService {
         }
     }
 
-    private fun now() = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+    private fun now() = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
 }

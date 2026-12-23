@@ -17,8 +17,8 @@ class StockRemoveService() {
      * 일주일 이상 지난 히스토리 삭제
      */
     fun removeOldHistory() {
-        val targetDate = Clock.System.now().minus(7, DateTimeUnit.DAY, TimeZone.of("Asia/Seoul"))
-            .toLocalDateTime(TimeZone.of("Asia/Seoul"))
+        val targetDate = Clock.System.now().minus(7, DateTimeUnit.DAY, TimeZoneContext.System.get("Asia/Seoul"))
+            .toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
 
         // Token.regDate 형식(yyyyMMdd)에 맞춤
         val targetDateFormat = targetDate.year.toString() +

@@ -4,7 +4,7 @@ import com.ietf.etfbatch.stock.service.KisStockInfoService
 import com.ietf.etfbatch.stock.service.StockRemoveService
 import com.ietf.etfbatch.table.EtfStockList
 import com.ietf.etfbatch.table.StockList
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.eq
@@ -21,7 +21,7 @@ class StockListSyncService(
     val kisStockInfoService: KisStockInfoService
 ) {
     suspend fun syncStockList() {
-        val today = Clock.System.now().toLocalDateTime(TimeZone.of("Asia/Seoul"))
+        val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
 
         transaction {
             val newStockList = EtfStockList

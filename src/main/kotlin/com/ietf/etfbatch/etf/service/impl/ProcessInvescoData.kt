@@ -17,6 +17,9 @@ import java.math.BigDecimal
 class ProcessInvescoData(val httpClient: HttpClient) : ProcessData {
     companion object {
         val levereageEtfList : Array<String> = arrayOf("QLD")
+
+        // 티커가 있어도 주식이 아니므로 제외할 유형 (현금: USD, 지수선물: NQH7 등)
+        private val excludedSecurityTypes = setOf("Currency", "Index Future")
     }
 
     override suspend fun processData(data: Map<String, List<String>>): List<EtfStockListRecord> {
@@ -47,7 +50,10 @@ class ProcessInvescoData(val httpClient: HttpClient) : ProcessData {
         val invescoDataList = response.body<InvescoData>().dataList
 
         return invescoDataList.mapNotNull { data ->
-            if (!data.ticker.isNullOrEmpty() && data.percentageOfTotalNetAssets != null) {
+            if (!data.ticker.isNullOrEmpty() &&
+                data.percentageOfTotalNetAssets != null &&
+                data.securityTypeName !in excludedSecurityTypes
+            ) {
                 EtfStockListRecord(
                     "NAS",
                     etfStockCode,
