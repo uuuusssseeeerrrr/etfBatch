@@ -1,5 +1,6 @@
 package com.ietf.etfbatch.etf.service
 
+import com.ietf.etfbatch.etf.util.parseCsvLine
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
@@ -12,7 +13,6 @@ import org.apache.poi.ss.usermodel.Workbook
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.koin.core.annotation.Single
 import org.mozilla.universalchardet.ReaderFactory
-import org.slf4j.LoggerFactory
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.charset.Charset
@@ -22,35 +22,28 @@ import kotlin.io.path.extension
 class EtfFileHandler(val client: HttpClient) {
     private val excelDir: String = System.getenv("EXCEL_DIR") ?: "/home/rocky/excel"
 
-    companion object {
-        private val logger = LoggerFactory.getLogger(EtfFileHandler::class.java)
-    }
-
+    /**
+     * @throws IllegalStateException 서버가 오류 상태를 응답한 경우
+     */
     suspend fun downloadFileToExcelDir(fileUrl: String, folderName: String, fileNm: String) {
-        try {
-            val response: HttpResponse = client.get(fileUrl)
+        val response: HttpResponse = client.get(fileUrl)
 
-            if (response.status.isSuccess()) {
-                val bytes = response.body<ByteArray>()
-                val file = File("${excelDir}/${folderName}/${fileNm}")
-                file.parentFile?.mkdirs()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException("파일 다운로드 실패 [${response.status}] $fileUrl")
+        }
 
-                withContext(Dispatchers.IO) {
-                    FileOutputStream(file).use { outputStream ->
-                        outputStream.write(bytes)
-                    }
-                }
-            } else {
-                logger.warn("파일 다운로드 실패 [{}] {}", response.status, fileUrl)
+        val bytes = response.body<ByteArray>()
+        val file = File("${excelDir}/${folderName}/${fileNm}")
+        file.parentFile?.mkdirs()
+
+        withContext(Dispatchers.IO) {
+            FileOutputStream(file).use { outputStream ->
+                outputStream.write(bytes)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error("파일 다운로드 중 오류 발생: $fileUrl", e)
         }
     }
 
-    suspend fun readDirectoryToStringList(folderName: String, skip: Int): Map<String, List<String>> {
+    suspend fun readDirectoryToRows(folderName: String, skip: Int): Map<String, List<List<String>>> {
         val directory = File("${excelDir}/${folderName}")
 
         if (!directory.exists() || !directory.isDirectory) {
@@ -77,8 +70,8 @@ class EtfFileHandler(val client: HttpClient) {
         }
     }
 
-    fun readDataFile(file: File, skip: Int): Map<String, List<String>> {
-        val resultList = mutableListOf<String>()
+    fun readDataFile(file: File, skip: Int): Map<String, List<List<String>>> {
+        val resultList = mutableListOf<List<String>>()
 
         if (file.isFile && file.exists()) {
             when (file.toPath().extension) {
@@ -89,7 +82,7 @@ class EtfFileHandler(val client: HttpClient) {
                             reader.lineSequence()
                                 .drop(skip)
                                 .forEach { line ->
-                                    resultList.add(line)
+                                    resultList.add(parseCsvLine(line))
                                 }
                         }
                 }
@@ -128,8 +121,8 @@ class EtfFileHandler(val client: HttpClient) {
         }
     }
 
-    fun readExcelData(workbook: Workbook, skip: Int): List<String> {
-        val resultList = mutableListOf<String>()
+    fun readExcelData(workbook: Workbook, skip: Int): List<List<String>> {
+        val resultList = mutableListOf<List<String>>()
         var rows = workbook.getSheetAt(0)
 
         if (rows.lastRowNum < 10 && workbook.numberOfSheets > 1) {
@@ -138,7 +131,7 @@ class EtfFileHandler(val client: HttpClient) {
 
         for (row in rows.drop(skip)) {
             var blankCellCnt = 0
-            val s = StringBuilder()
+            val cells = mutableListOf<String>()
 
             for (cell in row) {
                 val cellValue = when (cell.cellType) {
@@ -150,14 +143,14 @@ class EtfFileHandler(val client: HttpClient) {
                         ""
                     }
                 }
-                s.append(cellValue).append(",")
+                cells.add(cellValue)
             }
 
             if (blankCellCnt == row.physicalNumberOfCells) {
                 break
             }
 
-            resultList.add(s.toString())
+            resultList.add(cells)
         }
 
         return resultList.toList()

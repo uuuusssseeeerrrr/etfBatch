@@ -2,7 +2,7 @@ package com.ietf.etfbatch.etf.service.impl
 
 import com.ietf.etfbatch.etf.dto.EtfPublisher
 import com.ietf.etfbatch.etf.service.EtfFileHandler
-import com.ietf.etfbatch.etf.service.interfaces.ProcessData
+import com.ietf.etfbatch.etf.service.interfaces.ProcessFileData
 import com.ietf.etfbatch.etf.service.interfaces.SyncData
 import com.ietf.etfbatch.etf.util.throwIfFailed
 import com.ietf.etfbatch.table.EtfList
@@ -23,12 +23,12 @@ import java.time.format.DateTimeFormatter
 @Named("japan")
 class JapanEtfStockSyncService(
     val etfFileHandler: EtfFileHandler,
-    @Named("amova") private val processorAmova: ProcessData,
-    @Named("asset") private val processorAsset: ProcessData,
-    @Named("globalx") private val processorGlobalx: ProcessData,
-    @Named("mitsubishi") private val processorMitsubishi: ProcessData,
-    @Named("nomura") private val processorNomura: ProcessData,
-    @Named("simplex") private val processorSimplex: ProcessData
+    @Named("amova") private val processorAmova: ProcessFileData,
+    @Named("asset") private val processorAsset: ProcessFileData,
+    @Named("globalx") private val processorGlobalx: ProcessFileData,
+    @Named("mitsubishi") private val processorMitsubishi: ProcessFileData,
+    @Named("nomura") private val processorNomura: ProcessFileData,
+    @Named("simplex") private val processorSimplex: ProcessFileData
 ) : SyncData {
     companion object {
         private val logger = LoggerFactory.getLogger(JapanEtfStockSyncService::class.java)
@@ -55,84 +55,23 @@ class JapanEtfStockSyncService(
     }
 
     private suspend fun syncFiles(today: LocalDate, etfList: List<ResultRow>) {
-        coroutineScope {
-            //파일 다운로드
-            val deferredDownloads: List<Deferred<Unit>> = etfList
-                .map { row ->
-                    val companyName = row[EtfList.companyName] ?: ""
-                    val stockCode = row[EtfList.stockCode]
+        //파일 다운로드 (ETF별로 실패를 격리)
+        val failures = coroutineScope {
+            etfList.map { row ->
+                val companyName = row[EtfList.companyName] ?: ""
+                val stockCode = row[EtfList.stockCode]
 
-                    async(Dispatchers.IO) {
-                        when {
-                            companyName.startsWith("nomura", true) -> {
-                                etfFileHandler.downloadFileToExcelDir(
-                                    EtfPublisher.NOMURA.downloadUrl.format(stockCode),
-                                    EtfPublisher.NOMURA.folderName,
-                                    "${stockCode}_data.xlsx"
-                                )
-                            }
-
-                            companyName.startsWith("global", true) -> {
-                                etfFileHandler.downloadFileToExcelDir(
-                                    EtfPublisher.GLOBALX.downloadUrl.format(stockCode),
-                                    EtfPublisher.GLOBALX.folderName,
-                                    "${stockCode}_data.csv"
-                                )
-                            }
-
-                            companyName.startsWith("asset", true) -> {
-                                etfFileHandler.downloadFileToExcelDir(
-                                    EtfPublisher.ASSET.downloadUrl,
-                                    EtfPublisher.ASSET.folderName,
-                                    "${stockCode}_data.csv"
-                                )
-                            }
-
-                            companyName.startsWith("mitsu", true) -> {
-                                etfFileHandler.downloadFileToExcelDir(
-                                    EtfPublisher.MITSUBISHI.downloadUrl.format(stockCode),
-                                    EtfPublisher.MITSUBISHI.folderName,
-                                    "${stockCode}_data.csv"
-                                )
-                            }
-
-                            companyName.startsWith("amova", true) -> {
-                                etfFileHandler.downloadFileToExcelDir(
-                                    EtfPublisher.AMOVA.downloadUrl.format(
-                                        stockCode, today.format(DateTimeFormatter.ofPattern("yyyyMM"))
-                                    ),
-                                    EtfPublisher.AMOVA.folderName,
-                                    "${stockCode}_data.xls"
-                                )
-                            }
-
-                            companyName.startsWith("simplex", true) -> {
-                                val formatter = DateTimeFormatter.ofPattern("yyyyMMdd")
-                                val yyyyMMdd = when (today.dayOfWeek) {
-                                    DayOfWeek.SATURDAY -> {
-                                        today.plusDays(2).format(formatter)
-                                    }
-
-                                    DayOfWeek.SUNDAY -> {
-                                        today.plusDays(1).format(formatter)
-                                    }
-
-                                    else -> {
-                                        today.format(formatter)
-                                    }
-                                }
-
-                                etfFileHandler.downloadFileToExcelDir(
-                                    "${EtfPublisher.SIMPLEX.downloadUrl}${yyyyMMdd}.xlsx",
-                                    EtfPublisher.SIMPLEX.folderName,
-                                    "${stockCode}_data.xlsx"
-                                )
-                            }
-                        }
+                async(Dispatchers.IO) {
+                    try {
+                        downloadEtfFile(companyName, stockCode, today)
+                        null
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        logger.error("$companyName $stockCode 파일 다운로드 중 오류 발생", e)
+                        e
                     }
                 }
-
-            deferredDownloads.awaitAll()
+            }.awaitAll().filterNotNull().toMutableList()
         }
 
         val processors = linkedMapOf(
@@ -145,12 +84,11 @@ class JapanEtfStockSyncService(
         )
 
         val dataList = mutableListOf<EtfStockListRecord>()
-        val failures = mutableListOf<Exception>()
 
         // 엑셀파일 읽기 및 데이터 가공 (운용사별로 실패를 격리)
         for ((publisher, processor) in processors) {
             try {
-                val fileData = etfFileHandler.readDirectoryToStringList(publisher.folderName, publisher.skip)
+                val fileData = etfFileHandler.readDirectoryToRows(publisher.folderName, publisher.skip)
                 dataList.addAll(processor.processData(fileData))
             } catch (e: CancellationException) {
                 throw e
@@ -164,6 +102,75 @@ class JapanEtfStockSyncService(
         upsertData(dataList)
 
         throwIfFailed(failures)
+    }
+
+    private suspend fun downloadEtfFile(companyName: String, stockCode: String, today: LocalDate) {
+        when {
+            companyName.startsWith("nomura", true) -> {
+                etfFileHandler.downloadFileToExcelDir(
+                    EtfPublisher.NOMURA.downloadUrl.format(stockCode),
+                    EtfPublisher.NOMURA.folderName,
+                    "${stockCode}_data.xlsx"
+                )
+            }
+
+            companyName.startsWith("global", true) -> {
+                etfFileHandler.downloadFileToExcelDir(
+                    EtfPublisher.GLOBALX.downloadUrl.format(stockCode),
+                    EtfPublisher.GLOBALX.folderName,
+                    "${stockCode}_data.csv"
+                )
+            }
+
+            companyName.startsWith("asset", true) -> {
+                etfFileHandler.downloadFileToExcelDir(
+                    EtfPublisher.ASSET.downloadUrl,
+                    EtfPublisher.ASSET.folderName,
+                    "${stockCode}_data.csv"
+                )
+            }
+
+            companyName.startsWith("mitsu", true) -> {
+                etfFileHandler.downloadFileToExcelDir(
+                    EtfPublisher.MITSUBISHI.downloadUrl.format(stockCode),
+                    EtfPublisher.MITSUBISHI.folderName,
+                    "${stockCode}_data.csv"
+                )
+            }
+
+            companyName.startsWith("amova", true) -> {
+                etfFileHandler.downloadFileToExcelDir(
+                    EtfPublisher.AMOVA.downloadUrl.format(
+                        stockCode, today.format(DateTimeFormatter.ofPattern("yyyyMM"))
+                    ),
+                    EtfPublisher.AMOVA.folderName,
+                    "${stockCode}_data.xls"
+                )
+            }
+
+            companyName.startsWith("simplex", true) -> {
+                val formatter = DateTimeFormatter.ofPattern("yyyyMMdd")
+                val yyyyMMdd = when (today.dayOfWeek) {
+                    DayOfWeek.SATURDAY -> {
+                        today.plusDays(2).format(formatter)
+                    }
+
+                    DayOfWeek.SUNDAY -> {
+                        today.plusDays(1).format(formatter)
+                    }
+
+                    else -> {
+                        today.format(formatter)
+                    }
+                }
+
+                etfFileHandler.downloadFileToExcelDir(
+                    "${EtfPublisher.SIMPLEX.downloadUrl}${yyyyMMdd}.xlsx",
+                    EtfPublisher.SIMPLEX.folderName,
+                    "${stockCode}_data.xlsx"
+                )
+            }
+        }
     }
 
     private fun removeAllDirectories() {

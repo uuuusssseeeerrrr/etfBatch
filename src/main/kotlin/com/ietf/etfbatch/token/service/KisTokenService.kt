@@ -9,6 +9,8 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
@@ -20,33 +22,44 @@ import java.time.format.DateTimeFormatter
 
 @Single
 class KisTokenService(val httpClient: HttpClient) {
-    suspend fun getKisAccessToken(): String {
+    private val tokenMutex = Mutex()
+
+    /**
+     * 오늘 발급된 KIS 접근 토큰을 반환하고, 없으면 새로 발급합니다.
+     * 동시에 요청되어도 한 번만 발급되도록 조회와 발급을 함께 잠급니다.
+     *
+     * @throws IllegalStateException 토큰 발급에 실패한 경우
+     */
+    suspend fun getKisAccessToken(): String = tokenMutex.withLock {
         val today = LocalDateTime.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-        var accessToken = ""
-        val tokenList = transaction {
+        val savedToken = transaction {
             Token.selectAll()
                 .where { Token.regDate eq today }
                 .map { it[Token.token] }
-                .toList()
+                .lastOrNull { it.isNotBlank() }
         }
 
-        if (tokenList.isEmpty()) {
-            val kisTokenResponse = tokenApiCall()
+        if (savedToken != null) {
+            return@withLock savedToken
+        }
 
-            if (kisTokenResponse.accessToken != null) {
-                accessToken = kisTokenResponse.accessToken
-                transaction {
-                    Token.insert {
-                        it[regDate] = today
-                        it[token] = accessToken
-                    }
-                }
+        val kisTokenResponse = tokenApiCall()
+        val accessToken = kisTokenResponse.accessToken
+
+        if (accessToken.isNullOrBlank()) {
+            throw IllegalStateException(
+                "KIS 토큰 발급 실패 [${kisTokenResponse.errorCode}] ${kisTokenResponse.errorDescription}"
+            )
+        }
+
+        transaction {
+            Token.insert {
+                it[regDate] = today
+                it[token] = accessToken
             }
-        } else {
-            accessToken = tokenList.last()
         }
 
-        return accessToken
+        accessToken
     }
 
     private suspend fun tokenApiCall(): KisTokenResponse {

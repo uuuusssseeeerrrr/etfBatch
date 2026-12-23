@@ -1,11 +1,37 @@
 package com.ietf.etfbatch.etf.util
 
-fun removeCharEtfName(etfName: String): String {
-    val regexString = ",\\s*(LT|IN|LIM)"
-    return etfName
-        .replace(regexString.toRegex(RegexOption.IGNORE_CASE), "")
-        .replace("CO.,", "")
-        .replace("E,", "")
+/**
+ * CSV 한 줄을 셀 목록으로 나눕니다. 따옴표로 감싼 값 안의 쉼표는 구분자로 보지 않습니다.
+ */
+fun parseCsvLine(line: String): List<String> {
+    val cells = mutableListOf<String>()
+    val cell = StringBuilder()
+    var inQuotes = false
+    var i = 0
+
+    while (i < line.length) {
+        val c = line[i]
+        when {
+            // 따옴표 안의 "" 는 따옴표 문자 하나를 의미
+            c == '"' && inQuotes && line.getOrNull(i + 1) == '"' -> {
+                cell.append('"')
+                i++
+            }
+
+            c == '"' -> inQuotes = !inQuotes
+
+            c == ',' && !inQuotes -> {
+                cells.add(cell.toString())
+                cell.clear()
+            }
+
+            else -> cell.append(c)
+        }
+        i++
+    }
+    cells.add(cell.toString())
+
+    return cells
 }
 
 /**

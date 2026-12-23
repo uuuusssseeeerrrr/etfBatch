@@ -1,7 +1,10 @@
 package com.ietf.etfbatch.stock.service
 
+import com.ietf.etfbatch.stock.dto.StockObject
 import com.ietf.etfbatch.table.*
 import kotlinx.datetime.*
+import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.notInSubQuery
@@ -54,11 +57,15 @@ class StockRemoveService() {
     }
 
     /**
-     * 일치하지 않는 종목 정보 삭제
+     * KIS에 없는 것으로 확인된 종목 정보 삭제
      */
-    fun removeUnCorrectedStockInfo() {
-        StockList.deleteWhere {
-            StockList.stdPdno.isNull()
+    fun removeUnCorrectedStockInfo(notFoundList: List<StockObject>) {
+        notFoundList.forEach { stock ->
+            StockList.deleteWhere {
+                (StockList.market eq stock.market) and
+                        (StockList.stockCode eq stock.stockCode) and
+                        StockList.stdPdno.isNull()
+            }
         }
     }
 }

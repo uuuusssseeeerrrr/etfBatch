@@ -1,7 +1,6 @@
 package com.ietf.etfbatch.etf.service.impl
 
-import com.ietf.etfbatch.etf.service.interfaces.ProcessData
-import com.ietf.etfbatch.etf.util.removeCharEtfName
+import com.ietf.etfbatch.etf.service.interfaces.ProcessFileData
 import com.ietf.etfbatch.table.EtfStockListRecord
 import kotlinx.coroutines.*
 import org.koin.core.annotation.Named
@@ -10,30 +9,32 @@ import java.math.BigDecimal
 
 @Single
 @Named("mitsubishi")
-class ProcessMitsubishiData : ProcessData {
-    override suspend fun processData(data: Map<String, List<String>>): List<EtfStockListRecord> {
+class ProcessMitsubishiData : ProcessFileData {
+    override suspend fun processData(data: Map<String, List<List<String>>>): List<EtfStockListRecord> {
         return coroutineScope {
             val deferedResult = data.map { (key, value) ->
                 async(Dispatchers.Default) {
                     buildList {
-                        for (data in value) {
-                            if (data.replace(",", "").trim().isEmpty()) {
+                        for (splitData in value) {
+                            if (splitData.all { it.isBlank() }) {
                                 break
                             }
 
-                            val splitData = removeCharEtfName(data).split(",")
+                            // 종목코드 뒤에 공백이 채워진 파일이 있어 제거
+                            val stockCode = splitData.getOrNull(1)?.trim().orEmpty()
 
                             if (splitData.size > 6
-                                && !splitData[1].startsWith("T")
+                                && stockCode.isNotEmpty()
+                                && !stockCode.startsWith("T")
                             ) {
-                                val value = splitData[6].replace("%", "").toBigDecimalOrNull()
+                                val value = splitData[6].replace("%", "").trim().toBigDecimalOrNull()
 
                                 if (value != null && value.signum() > 0) {
                                     add(
                                         EtfStockListRecord(
                                             "TSE",
                                             key,
-                                            splitData[1],
+                                            stockCode,
                                             value
                                                 .divide(BigDecimal(100))
                                                 .multiply(BigDecimal(10000))

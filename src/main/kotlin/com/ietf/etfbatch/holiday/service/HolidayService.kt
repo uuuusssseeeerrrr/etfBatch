@@ -25,6 +25,7 @@ import org.jetbrains.exposed.v1.jdbc.transactions.transaction
 import org.koin.core.annotation.Single
 import org.slf4j.LoggerFactory
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.time.Clock
 
@@ -32,6 +33,8 @@ import kotlin.time.Clock
 class HolidayService(private val httpClient: HttpClient) {
 
     companion object {
+        // 미국 거래일이 바뀌는 시각 (한국시간, 주간거래 시작)
+        private const val US_TRADING_DATE_START_HOUR = 9
         private val logger = LoggerFactory.getLogger(HolidayService::class.java)
         private const val BASE_URL = "https://fincalapi.com/v1/holidays/range"
         private const val API_KEY_SECRET_NAME = "fincal_api"
@@ -134,17 +137,29 @@ class HolidayService(private val httpClient: HttpClient) {
      * TSE → JP, 그 외(NYS/NAS/AMS 등) → US
      *
      * @param market 시장 코드 (e.g. "TSE", "NYS", "NAS", "AMS")
-     * @return 오늘이 해당 country의 전일 휴장일이면 true, 아니면 false
+     * @return 현재 거래일이 해당 country의 전일 휴장일이면 true, 아니면 false
      */
     fun isTodayHoliday(market: String): Boolean {
+        return isHoliday(market, LocalDateTime.now(ZoneId.of("Asia/Seoul")))
+    }
+
+    /**
+     * @param now 한국 시간 기준 현재 시각
+     */
+    internal fun isHoliday(market: String, now: LocalDateTime): Boolean {
         val country = if (market == "TSE") "JP" else "US"
-        val today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString() // "yyyy-MM-dd"
+        // 미국장은 한국시간 자정을 넘겨 이어지므로, 주간거래가 시작되는 09시 전까지는 전날을 거래일로 봄
+        val tradingDate = if (country == "US" && now.hour < US_TRADING_DATE_START_HOUR) {
+            now.toLocalDate().minusDays(1)
+        } else {
+            now.toLocalDate()
+        }.toString() // "yyyy-MM-dd"
 
         val count = transaction {
             Holiday.select(Holiday.holidayDate)
                 .where {
                     (Holiday.country eq country) and
-                            (Holiday.holidayDate eq today) and
+                            (Holiday.holidayDate eq tradingDate) and
                             Holiday.closeTime.isNull()
                 }
                 .count()

@@ -1,6 +1,6 @@
 package com.ietf.etfbatch.etf.service.impl
 
-import com.ietf.etfbatch.etf.service.interfaces.ProcessData
+import com.ietf.etfbatch.etf.service.interfaces.ProcessFileData
 import com.ietf.etfbatch.table.EtfStockListRecord
 import kotlinx.coroutines.*
 import org.koin.core.annotation.Named
@@ -10,14 +10,13 @@ import java.math.RoundingMode
 
 @Single
 @Named("globalx")
-class ProcessGlobalXData : ProcessData {
-    override suspend fun processData(data: Map<String, List<String>>): List<EtfStockListRecord> {
+class ProcessGlobalXData : ProcessFileData {
+    override suspend fun processData(data: Map<String, List<List<String>>>): List<EtfStockListRecord> {
         return coroutineScope {
             val deferedResult = data.map { (key, value) ->
                 async(Dispatchers.Default) {
                     // 1. 종목코드, 구매액 추출
-                    val rows = value.mapNotNull { data ->
-                        val splitData = data.split(",")
+                    val rows = value.mapNotNull { splitData ->
                         val sharesAmount = splitData.getOrNull(5)?.toBigDecimalOrNull()
                         val price = splitData.getOrNull(6)?.toBigDecimalOrNull()
 

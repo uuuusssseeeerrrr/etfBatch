@@ -43,6 +43,8 @@ class KisStockInfoService(
     companion object {
         const val SEARCH_INFO_TR_ID = "CTPF1702R"
         const val MIN_INTERVAL = 112L
+        // 조회 결과 없음
+        private const val RT_CD_NOT_FOUND = "7"
         // Yahoo/JPX 요청 간격 (rate limit 방지)
         private const val SUMMARY_INTERVAL = 500L
         private val logger = LoggerFactory.getLogger(KisStockInfoService::class.java)
@@ -72,7 +74,7 @@ class KisStockInfoService(
         }
 
         if (newEtfList.isNotEmpty()) {
-            val etfApiResultList = getInfo(newEtfList)
+            val etfApiResultList = getInfo(newEtfList).outputs
 
             etfApiResultList.forEach { apiResult ->
                 transaction {
@@ -92,7 +94,12 @@ class KisStockInfoService(
         }
     }
 
-    suspend fun getStockInfo() {
+    /**
+     * 종목 정보가 없는 종목의 정보 가져오기
+     *
+     * @return KIS에 없는 것으로 확인된 종목 (호출 제한 등 일시 오류로 조회하지 못한 종목은 포함하지 않음)
+     */
+    suspend fun getStockInfo(): List<StockObject> {
         val newStockList = transaction {
             StockList.select(StockList.market, StockList.stockCode)
                 .where { (StockList.stdPdno.isNull()) or (StockList.stdPdno.trim().eq("")) }
@@ -101,9 +108,13 @@ class KisStockInfoService(
                 }.toList()
         }
 
+        var notFoundList = emptyList<StockObject>()
+
         if (newStockList.isNotEmpty()) {
             val today = Clock.System.now().toLocalDateTime(TimeZoneContext.System.get("Asia/Seoul"))
-            val apiResultList = getInfo(newStockList)
+            val infoResult = getInfo(newStockList)
+            val apiResultList = infoResult.outputs
+            notFoundList = infoResult.notFound
 
             coroutineScope {
                 withContext(Dispatchers.IO) {
@@ -158,6 +169,8 @@ class KisStockInfoService(
                 }
             }
         }
+
+        return notFoundList
     }
 
     /**
@@ -207,8 +220,18 @@ class KisStockInfoService(
         logger.info("종목 개요 조회 완료 - 대상: {}건, 성공: {}건", targetList.size, successCount)
     }
 
-    private suspend fun getInfo(targetList: List<StockObject>): List<KisInfoOutput> {
+    /**
+     * @property outputs 조회에 성공한 종목 정보
+     * @property notFound KIS에 없는 것으로 확인된 종목 (rt_cd 7)
+     */
+    private class InfoResult(
+        val outputs: List<KisInfoOutput>,
+        val notFound: List<StockObject>
+    )
+
+    private suspend fun getInfo(targetList: List<StockObject>): InfoResult {
         val apiResultList = mutableListOf<KisInfoOutput>()
+        val notFoundList = mutableListOf<StockObject>()
         val token = kisTokenService.getKisAccessToken()
         val appKey = VaultConfig.getVaultSecret("kis_key")
         val appSecret = VaultConfig.getVaultSecret("kis_secret")
@@ -220,7 +243,7 @@ class KisStockInfoService(
             var kisApiResult = requestInfo(token, appKey, appSecret, prdtTypeCd, stock.stockCode)
 
             // 뉴욕(513)으로 조회되지 않으면 나스닥(512)으로 재조회
-            if (kisApiResult.rtCd == "7" && prdtTypeCd == PrdtTypeCd.USA_NEWYORK.infoCode) {
+            if (kisApiResult.rtCd == RT_CD_NOT_FOUND && prdtTypeCd == PrdtTypeCd.USA_NEWYORK.infoCode) {
                 delay(MIN_INTERVAL.milliseconds)
                 kisApiResult = requestInfo(token, appKey, appSecret, PrdtTypeCd.USA_NASDAQ.infoCode, stock.stockCode)
                 resolvedMarket = PrdtTypeCd.USA_NASDAQ.marketCode
@@ -234,6 +257,14 @@ class KisStockInfoService(
                 kisApiResult.output.resolvedMarket = resolvedMarket
 
                 apiResultList.add(kisApiResult.output)
+            } else {
+                if (kisApiResult.rtCd == RT_CD_NOT_FOUND) {
+                    notFoundList.add(stock)
+                }
+                logger.warn(
+                    "종목 정보 조회 실패 - stockCode: {}, market: {}, rtCd: {}, msgCd: {}, msg: {}",
+                    stock.stockCode, stock.market, kisApiResult.rtCd, kisApiResult.msgCd, kisApiResult.msg1
+                )
             }
 
             val elapsedTimeMs = System.currentTimeMillis() - startTime
@@ -245,7 +276,7 @@ class KisStockInfoService(
             }
         }
 
-        return apiResultList
+        return InfoResult(apiResultList, notFoundList)
     }
 
     private suspend fun requestInfo(

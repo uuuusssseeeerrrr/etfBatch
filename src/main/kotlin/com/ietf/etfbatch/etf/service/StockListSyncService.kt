@@ -50,10 +50,10 @@ class StockListSyncService(
             stockRemoveService.removeUnusedStockInfo()
         }
 
-        kisStockInfoService.getStockInfo()
+        val notFoundList = kisStockInfoService.getStockInfo()
 
         transaction {
-            stockRemoveService.removeUnCorrectedStockInfo()
+            stockRemoveService.removeUnCorrectedStockInfo(notFoundList)
         }
     }
 }
